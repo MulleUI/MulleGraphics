@@ -161,7 +161,7 @@ static NSUInteger  count_newlines( mulle_utf8_t *s)
       //
       // single row:       Top      -> ascender
       //                   Bottom   -> height - descender
-      //                   Middle   -> height / 2
+      //                   Middle   -> (height - rowsHeight) / 2 + ascender
       //                   Baseline -> ascender   (same as Top for one row)
       //
       // multiple rows, rowsHeight = lineHeight * nRows:
@@ -172,6 +172,11 @@ static NSUInteger  count_newlines( mulle_utf8_t *s)
       //                                  (height - rowsHeight + lineHeight) / 2
       //                               even rows:
       //                                  (height - rowsHeight) / 2 + ascender
+      //
+      // Middle centers the row block, so (for one row) the baseline sits
+      // (height - lineHeight) / 2 + ascender below the top of the rect. The
+      // baseline is *not* the middle of the rect: the room below it only
+      // reaches down to the descender line.
       //
       // metrics is _visualMetrics when the text layer uses visual bounds,
       // otherwise the plain font metrics.
@@ -189,10 +194,9 @@ static NSUInteger  count_newlines( mulle_utf8_t *s)
          break;
 
       case UITextAlignmentMiddle :
-         if( nRows <= 1)
-            origin.y = rect.size.height / 2.0;
-         else
-            origin.y = (rect.size.height - rowsHeight) / 2.0 + metrics->ascender;
+         // one row and many rows are the same formula: rowsHeight is then
+         // just the height of that one row
+         origin.y = (rect.size.height - rowsHeight) / 2.0 + metrics->ascender;
          break;
 
       case UITextAlignmentBaseline :

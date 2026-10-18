@@ -40,7 +40,9 @@
    (Top / Bottom / Middle / Baseline / Fill, single- and multi-row).
  - For a single row, Baseline leaves the baseline at "ascender", so it coincides
    with Top; only with more than one row does it vertically center the block.
-   Middle places the single-row baseline at height / 2.
+   Middle centers the row block, which for a single row amounts to a baseline of
+   (height - lineHeight) / 2 + ascender: below the canvas center line, since the
+   room below the baseline only reaches to the descender line.
  - Metrics-based (asc/desc/lineHeight): stable across text changes; can visually
    drift if glyphs lack extents.
  - Visual-based (setUseVisualBounds:YES): matches perceived centering; depends
@@ -80,8 +82,9 @@
    //  * [super drawInContext:] has already restored the layer's default font,
    //    so the metrics read below are the *default* font metrics and not the
    //    metrics of the rendered text.
-   //  * the guide lines are drawn around the canvas midpoint, which is the
-   //    actual baseline only for UITextAlignmentMiddle.
+   //  * the guide lines are drawn around the canvas midpoint, which is an
+   //    actual baseline for no alignment at all (for that the midpoint would
+   //    have to be half an ascent below the top of the row).
    metrics  = [context textMetrics];
 
    CGContextStrokeLineHWithColor( context,

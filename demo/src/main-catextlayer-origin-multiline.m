@@ -36,7 +36,8 @@
                                  1.0,
                                  CGColorMakeWhite());
    // The ascender/descender guide lines below are drawn around the canvas
-   // midpoint, which is the actual baseline only for UITextAlignmentMiddle.
+   // midpoint, which is not an actual baseline for any of the alignments
+   // (Middle puts the middle of the row block, not the baseline, in the middle).
    // This is just a rough debug aid, not a reference for the alignment math.
    ascender = [self fontAscender];
    CGContextStrokeLineWithColor( context, 
