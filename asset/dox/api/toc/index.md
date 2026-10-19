@@ -44,6 +44,7 @@ CATextLayer uses a baseline-relative coordinate system for text:
 - Y=0 is always at the text baseline (not top or bottom)
 - Selection and cursor rectangles are calculated from baseline using font metrics (ascender/descender)
 - Vertical positioning uses `CGContextTranslate()` with accumulated transforms
+- `UITextAlignmentMiddle` centers the whole row block: the baseline sits at `(height - rowsHeight) / 2 + ascender`, using the same formula for single-row and multi-row text. The baseline is therefore not the vertical middle of the rect — the room below it only reaches the descender line
 - This provides typographically correct rendering and stable alignment
 
 ### 2.4. Property Animation Integration
