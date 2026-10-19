@@ -4,6 +4,14 @@
 
 
 
+* `UITextAlignmentMiddle` now centers the row block using `(height - rowsHeight) / 2 + ascender` for single-row text instead of placing the baseline at `height / 2`
+* single-row Middle no longer mispositions the baseline below the canvas center line; the baseline is consistently derived from the row block for both single- and multi-row text
+
+
+
+
+
+
 * add ``find_package()`` support so unrelated cmake projects can consume MulleGraphics
 * add ``add_subdirectory()`` support, staging public headers for embedded builds
 * propagate force-link (whole-archive) requirements of static initializer libraries to consumers
