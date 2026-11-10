@@ -73,7 +73,8 @@ static NSUInteger   CATextLayerLayouterClassDebuggingFlags;
 
    _debuggingFlags = CATextLayerLayouterClassDebuggingFlags;
 
-   _textRange = NSRangeMake( NSNotFound, 0);
+   _textRange                    = NSRangeMake( NSNotFound, 0);
+   _pendingCursorCharacterOffset = NSNotFound;
 
    _mulle_structarray_init( &_rowArray, sizeof( struct CATextLayerLayouterRow),
                                         alignof( struct CATextLayerLayouterRow),
@@ -125,15 +126,21 @@ static NSUInteger   CATextLayerLayouterClassDebuggingFlags;
    struct mulle_utf_information   info;
    struct mulle_utf8data          data;
 
+   // a range, that was set from the outside, cuts the text
    if( _textRange.location != NSNotFound)
       return( _textRange);
 
+   //
+   // Do not cache the computed range in _textRange. When the text changes,
+   // which it does with every keystroke in an editor, a cached range keeps
+   // reporting the character count of an older text. Callers like
+   // -deleteSelection then work with a stale count (and do nothing or worse).
+   //
    data = [_textLayer textUTF8Data];
    if( mulle_utf8_information( data.characters, data.length, &info))
       return( NSRangeMake( NSNotFound, 0));
 
-   _textRange = NSRangeMake( 0, info.utf32len);
-   return( _textRange);
+   return( NSRangeMake( 0, info.utf32len));
 }
 
 

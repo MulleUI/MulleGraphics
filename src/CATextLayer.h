@@ -59,6 +59,11 @@ struct CATextLayerRow
 {
    NSRange                     textRange;
 
+   // left edge of the row's glyphs, in the layer's drawing space. The glyphs
+   // are laid out at their final (i.e. aligned) position already, so this is
+   // where a run of the row starts when it is drawn on its own.
+   CGFloat                     textX;
+
    CGFloat                     selectionX;
    CGFloat                     selectionWidth;
    NSRange                     selectionRange;  // byte range of selected text (within textData)

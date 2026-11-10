@@ -60,21 +60,28 @@
    *outX     = 0;
    *outWidth = 0;
 
-   selectionRange = NSIntersectionRange( textRange, _selection);
+   // get glyphs for current row
+   row     = _mulle_structarray_get( &_rowArray, i);
+   glyphs  = _mulle_structarray_get( &_glyphArray, row->glyphRange.location);
+   nGlyphs = row->glyphRange.length;
+
+   //
+   // The selection is a range of characters, like glyphRange, while textRange
+   // is in UTF8 bytes. Only for ASCII are the two the same, so intersect with
+   // the glyph range (before this, a selection in text with multibyte
+   // characters aborted here).
+   //
+   selectionRange = NSIntersectionRange( NSRangeMake( row->glyphRange.location, nGlyphs),
+                                        _selection);
    if( ! selectionRange.length)
       return;
 
    // compute area by removing unselected characters
    // "a[iiii]a"
 
-   // get glyphs for current row
-   row     = _mulle_structarray_get( &_rowArray, i);
-   glyphs  = _mulle_structarray_get( &_glyphArray, row->glyphRange.location);
-   nGlyphs = row->glyphRange.length;
-
-   x = selectionRange.location - textRange.location;
+   x = selectionRange.location - row->glyphRange.location;
    if( x + selectionRange.length > nGlyphs)
-      abort();  // can't happen or ?
+      return;
 
    startX = glyphs[ x].x;
    endX   = glyphs[ x + selectionRange.length].x;
@@ -89,6 +96,59 @@
    *outX = startX;
 }
 
+
+
+//
+// The layer draws a row in runs, so that ClearType can blend the selected
+// characters against the selection color and the rest against the text
+// background. This reports the selected part of row i as a byte range within
+// the text, or { 0, 0 } if the selection does not reach into the row.
+//
+- (NSRange) selectionByteRangeInRowAtIndex:(NSUInteger) i
+{
+   struct CATextLayerLayouterRow   *row;
+   struct mulle_utf8data           data;
+   struct mulle_utf8data           bytes;
+   NSRange                         range;
+
+   if( ! _selection.length)
+      return( NSRangeMake( 0, 0));
+
+   row   = _mulle_structarray_get( &_rowArray, i);
+   data  = [_textLayer textUTF8Data];
+   bytes = mulle_utf8data_range_of_utf32_range( data, _selection);
+   if( ! bytes.characters || ! bytes.length)
+      return( NSRangeMake( 0, 0));
+
+   range.location = bytes.characters - data.characters;
+   range.length   = bytes.length;
+
+   return( NSIntersectionRange( range, row->textRow.range));
+}
+
+
+//
+// Rows are drawn in runs when they contain a selection (see -drawInContext:).
+// A run can not rely on the text alignment to place it, that would place every
+// run by its own width, so the layer needs to know where the row starts.
+//
+- (CGFloat) textXInRow:(NSUInteger) i
+{
+   struct CATextLayerLayouterRow   *row;
+   struct UIGlyphPosition          *glyphs;
+   NSUInteger                      nGlyphs;
+
+   row     = _mulle_structarray_get( &_rowArray, i);
+   nGlyphs = row->glyphRange.length;
+
+   // an empty row (or no glyphs computed at all) starts at 0
+   if( ! nGlyphs ||
+       row->glyphRange.location >= _mulle_structarray_get_count( &_glyphArray))
+      return( 0.0);
+
+   glyphs = _mulle_structarray_get( &_glyphArray, row->glyphRange.location);
+   return( glyphs[ 0].x);
+}
 
 
 // #1 When selecting left, one on the right of the actual
@@ -164,6 +224,9 @@
 - (void) deleteSelection
 {
    struct mulle_utf8data   data;
+   struct mulle_utf8data   bytes;
+   NSRange                 byteRange;
+   NSRange                 textRange;
 
    CATextLayerLayouterLog( CATextLayerLayouterDebugSelection,
       "selection={%tu,%tu} text=\"%s\"",
@@ -176,18 +239,36 @@
       [self setSelection:NSRangeMake( 0, 0)];
       return;
    }
-   if( _selection.location + _selection.length > data.length)
+
+   //
+   // The selection counts characters, the text is UTF8 bytes. This used to
+   // remove _selection.length bytes at the character offset, which deleted
+   // garbage in text with multibyte characters (and could split a
+   // codepoint).
+   //
+   textRange = [self textRange];
+   if( _selection.location + _selection.length > textRange.length)
    {
       CATextLayerLayouterLog( CATextLayerLayouterDebugVerbose,
-         "selection out of range: loc+len=%tu > data.length=%tu",
-         _selection.location + _selection.length, data.length);
+         "selection out of range: loc+len=%tu > characters=%tu",
+         _selection.location + _selection.length, textRange.length);
       [self setSelection:NSRangeMake( 0, 0)];
       return;
    }
 
+   bytes = mulle_utf8data_range_of_utf32_range( data, _selection);
+   if( ! bytes.characters || ! bytes.length)
+   {
+      CATextLayerLayouterLog( CATextLayerLayouterDebugVerbose,
+         "selection is empty, bail");
+      return;
+   }
+
+   byteRange = NSRangeMake( bytes.characters - data.characters, bytes.length);
+
    mulle_buffer_do_inflexible_filled( buffer, data.characters, data.length)
    {
-      mulle_buffer_remove_in_range( buffer, _selection);
+      mulle_buffer_remove_in_range( buffer, byteRange);
       data.length = mulle_buffer_get_length( buffer);
       data.characters[ data.length] = 0;
       [_textLayer setTextUTF8Data:data];

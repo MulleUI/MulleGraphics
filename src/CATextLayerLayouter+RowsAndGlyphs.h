@@ -113,6 +113,11 @@ static inline int   CAGlyphSeatingIsNull( struct CAGlyphSeating a)
 - (void) updateGlyphsWithContextIfNeeded:(id <UILayoutContext>) context;
 - (void) updateRowsAndGlyphsWithContextIfNeeded:(id <UILayoutContext>) context;
 
+// yes, when the rows and glyphs belong to an older text than the layer's
+// current one. A reader that cannot rebuild them (no layout context) must not
+// dereference glyph .str then.
+- (BOOL) rowsAndGlyphsAreStale;
+
 
 // The text origin without -textOffset added. This calculates the base for the
 // origin of a text for drawing. You don't pass the visual bounds, but the area

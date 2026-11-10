@@ -62,6 +62,12 @@
             selectionX:(CGFloat *) outX
          selectionWidth:(CGFloat *) outWidth;
 
+// the selected part of row i as a byte range in the text, or { 0, 0 }
+- (NSRange) selectionByteRangeInRowAtIndex:(NSUInteger) i;
+
+// left edge of the glyphs of row i, 0 if it has none
+- (CGFloat) textXInRow:(NSUInteger) i;
+
 @end
 
 

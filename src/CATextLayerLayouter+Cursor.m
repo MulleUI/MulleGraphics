@@ -37,6 +37,7 @@
 #import "import-private.h"
 
 #import "CATextLayerLayouter+Selection.h"
+#import "CATextLayerLayouter+RowsAndGlyphs.h"
 #import "CATextLayer.h"
 #include <ctype.h>
 
@@ -65,7 +66,11 @@
    // get glyphs
    x = _cursorPosition.x;
    if( x > nGlyphs)
-      return( 0);
+   {
+      // behind the last glyph (trailing whitespace) the caret is at the end of
+      // the row, which is where the sentinel sits
+      x = nGlyphs;
+   }
 
    return( glyphs[ x].x - 0.5);
 }
@@ -201,32 +206,156 @@ scrolling:
 
 - (NSUInteger) characterOffsetForCursorPosition:(MulleCursorPosition) cursorPosition
 {
-   NSUInteger                    nGlyphs;
-   NSUInteger                    nRows;
+   NSUInteger                      nGlyphs;
+   NSUInteger                      nRows;
+   NSUInteger                      i;
+   char                            *s;
+   char                            *sentinel;
    struct CATextLayerLayouterRow   *row;
-   struct UIGlyphPosition        *glyph;
-   struct UIGlyphPosition        *glyphs;
-   struct mulle_utf8data         data;
+   struct UIGlyphPosition          *glyph;
+   struct UIGlyphPosition          *glyphs;
+   struct mulle_utf8data           data;
+
+
+   //
+   // The rows and glyphs may still be those of the text before the last edit
+   // (an edit sets the new text and defers the caret through
+   // _pendingCursorCharacterOffset, the rows are rebuilt on the next layout
+   // pass). Their glyph .str pointers then point into a text buffer the layer
+   // already freed, so walking them here would read freed memory. We have no
+   // layout context to rebuild from, so answer from the pending offset the
+   // edit left behind, or say "not resolved".
+   //
+   if( [self rowsAndGlyphsAreStale])
+      return( _pendingCursorCharacterOffset);   // NSNotFound when nothing pending
 
    nRows = _mulle_structarray_get_count( &_rowArray);
    if( MulleCursorPositionIsMax( cursorPosition))
       cursorPosition = [self maxCursorPosition];
 
-   if( cursorPosition.y >= nRows)
+   if( cursorPosition.y < 0 || cursorPosition.y >= nRows)
       return( NSNotFound);
 
    row     = _mulle_structarray_get( &_rowArray, cursorPosition.y);
    glyphs  = _mulle_structarray_get( &_glyphArray, row->glyphRange.location);
    nGlyphs = row->glyphRange.length;
 
+   data     = [self textUTF8DataInTextRange];
+   sentinel = &data.characters[ data.length];
+
    if( cursorPosition.x > nGlyphs)
-      return( NSNotFound);
+   {
+      //
+      // Whitespace at the end of a row is not laid out as a glyph, so a caret
+      // behind it is past the last glyph - typing a space and continuing would
+      // otherwise find no position and drop every following character.
+      //
+      // The sentinel glyph marks the end of the row's text. On a row that is
+      // followed by another one that is the caret position, as the next row
+      // starts at or after it. Only behind the last row does the text go on
+      // with characters that have no glyph (trailing spaces), each of them a
+      // caret position of its own.
+      //
+      s = glyphs[ nGlyphs].str;
+      if( cursorPosition.y == nRows - 1)
+      {
+         for( i = nGlyphs; i < cursorPosition.x && s < sentinel; i++)
+            mulle_utf8_next_utf32character( &s);
+      }
+      return( s - data.characters);
+   }
 
    glyph = &glyphs[ cursorPosition.x];
-
-   // nothing to draw ? then bail
-   data = [self textUTF8DataInTextRange];
    return( glyph->str - (char *) data.characters);
+}
+
+
+//
+// The rows are the truth about where the caret is: a character that does not
+// fit its row continues on the next one and whitespace at the end of a row has
+// no glyph at all. After an insert those rows are still the ones of the text
+// before the edit, so -insertUTF32Character: can't know yet. It leaves the
+// offset behind the inserted character here and this turns it into a position,
+// called once the rows have been rebuilt (see -updateRowsAndGlyphs...:).
+//
+- (void) resolvePendingCursorPosition
+{
+   MulleCursorPosition             cursorPosition;
+   NSUInteger                      end;
+   NSUInteger                      nGlyphs;
+   NSUInteger                      nRows;
+   NSUInteger                      offset;
+   NSUInteger                      y;
+   char                            *s;
+   char                            *sentinel;
+   struct CATextLayerLayouterRow   *row;
+   struct UIGlyphPosition          *glyphs;
+   struct mulle_utf8data           data;
+
+   offset = _pendingCursorCharacterOffset;
+   if( offset == NSNotFound)
+      return;
+
+   _pendingCursorCharacterOffset = NSNotFound;
+
+   nRows = _mulle_structarray_get_count( &_rowArray);
+   if( ! nRows)
+      return;
+
+   data     = [self textUTF8DataInTextRange];
+   sentinel = &data.characters[ data.length];
+   if( offset > data.length)
+      offset = data.length;
+
+   //
+   // Rows cover the text in order and the whitespace a row broke at belongs to
+   // none of them, so the first row that reaches the offset is the one to use.
+   // Behind the end of the last row's text (trailing whitespace) that is the
+   // last row.
+   //
+   for( y = 0; y < nRows - 1; y++)
+   {
+      row     = _mulle_structarray_get( &_rowArray, y);
+      glyphs  = _mulle_structarray_get( &_glyphArray, row->glyphRange.location);
+      nGlyphs = row->glyphRange.length;
+      end     = glyphs[ nGlyphs].str - data.characters;
+      if( offset <= end)
+         break;
+   }
+
+   row      = _mulle_structarray_get( &_rowArray, y);
+   glyphs   = _mulle_structarray_get( &_glyphArray, row->glyphRange.location);
+   nGlyphs  = row->glyphRange.length;
+   end      = glyphs[ nGlyphs].str - data.characters;
+
+   cursorPosition.y = y;
+
+   //
+   // The caret sits in front of the first glyph that doesn't start before the
+   // offset. A character without a glyph of its own (a space between words)
+   // therefore puts it in front of the next glyph. The sentinel is the end of
+   // the row, so this finds a position for every offset up to `end`.
+   //
+   for( cursorPosition.x = 0; cursorPosition.x <= (NSInteger) nGlyphs; cursorPosition.x++)
+      if( glyphs[ cursorPosition.x].str - data.characters >= offset)
+         break;
+
+   if( offset > end)
+   {
+      //
+      // Behind the row's text: the caret is past the last glyph, one position
+      // for every character the row has no glyph for.
+      //
+      s = glyphs[ nGlyphs].str;
+      cursorPosition.x = nGlyphs;
+      while( s - data.characters < offset && s < sentinel)
+      {
+         mulle_utf8_next_utf32character( &s);
+         cursorPosition.x++;
+      }
+   }
+
+   [self setCursorPosition:cursorPosition];
 }
 
 
@@ -237,6 +366,7 @@ scrolling:
    NSUInteger                    nRows;
    struct CATextLayerLayouterRow   *row;
    struct UIGlyphPosition        *glyphs;
+
 
    nRows = _mulle_structarray_get_count( &_rowArray);
    if( MulleCursorPositionIsMax( cursorPosition))
@@ -265,6 +395,7 @@ scrolling:
    NSUInteger                    nRows;
    struct CATextLayerLayouterRow   *row;
    struct UIGlyphPosition        *glyphs;
+
 
    nRows = _mulle_structarray_get_count( &_rowArray);
    if( MulleCursorPositionIsMax( cursorPosition))
@@ -296,6 +427,7 @@ scrolling:
    NSUInteger                    nRows;
    struct CATextLayerLayouterRow   *row;
    struct UIGlyphPosition        *glyphs;
+
 
    origin = [_textLayer origin];
    nRows  = _mulle_structarray_get_count( &_rowArray);
@@ -339,6 +471,7 @@ scrolling:
    NSUInteger                    nRows;
    struct CATextLayerLayouterRow   *row;
 
+
    nRows = _mulle_structarray_get_count( &_rowArray);
    if( ! nRows)
       return( MulleCursorPositionMax);
@@ -372,6 +505,9 @@ scrolling:
       return;
    }
 
+   // an explicitly set caret is what is wanted, not what an edit left behind
+   _pendingCursorCharacterOffset = NSNotFound;
+
    // we can store MulleCursorPositionMax as is, but
    // we need to resolve it during rendering
 
@@ -395,6 +531,7 @@ scrolling:
 - (void) insertUTF32Character:(int32_t) c
 {
    MulleCursorPosition      cursorPosition;
+   NSUInteger               insertedLength;
    NSUInteger               pos;
    char                     *result;
    char                     *s;
@@ -434,13 +571,23 @@ scrolling:
       mulle_buffer_add_string( buffer, &s[ pos]);
    }
 
+   insertedLength = strlen( result) - strlen( s);
+
    [_textLayer setTextUTF8String:result];
 
-   // naive!! need to consider line breaks
+   //
+   // Inside a row the caret simply moves along, but whether the character
+   // stayed in this row, moved on to the next one or has no glyph at all
+   // (whitespace) can only be told by the rows of the new text. So remember the
+   // offset behind the character, -resolvePendingCursorPosition sets the caret
+   // to it as soon as those rows exist.
+   //
    cursorPosition.x++;
    if( MulleCursorPositionIsNull( cursorPosition))
       cursorPosition = MulleCursorPositionMake( pos + 1, 0);
    [self setCursorPosition:cursorPosition];
+
+   _pendingCursorCharacterOffset = pos + insertedLength;
 
    CATextLayerLayouterLog( CATextLayerLayouterDebugCursor,
       "result text=\"%s\" cursor=(%td,%td)",

@@ -101,6 +101,15 @@ struct CATextLayerLayouterRow
    // values exist if textLayer enables useVisualBounds
    struct CGTextMetrics                _visualMetrics;
 
+   //
+   // Where the caret belongs after an edit, in bytes into the text. An edit
+   // can only tell by the rows of the new text whether the caret stays in its
+   // row, moves to the next one or sits behind whitespace without a glyph - so
+   // -insertUTF32Character: leaves the offset here and the next row update
+   // turns it into a position. NSNotFound if there is nothing to settle.
+   //
+   NSUInteger                          _pendingCursorCharacterOffset;
+
    // this can be stale if the layer text has changed, do not use
 }
 

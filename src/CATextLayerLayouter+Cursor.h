@@ -89,6 +89,10 @@ struct MulleCursorUTF8Data
 - (void) insertUTF32Character:(int32_t) c;
 - (void) backspaceCharacter;
 
+// places a caret that an edit left pending against the current rows, called
+// from -updateRowsAndGlyphsWithContextIfNeeded: when they are fresh
+- (void) resolvePendingCursorPosition;
+
 - (struct MulleCursorUTF8Data) cursorUTF8Data;
 
 @end

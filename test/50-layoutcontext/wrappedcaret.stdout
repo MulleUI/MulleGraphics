@@ -1,0 +1,23 @@
+=== break gap ===
+(3,0)->3 (4,0)->3 (5,0)->3 
+(1,1)->5 (4,1)->7 
+
+=== trailing spaces ===
+(4,0)->4 (5,0)->5 (6,0)->6 (7,0)->6 
+caret x at row end:    15.5
+caret x behind spaces: 15.5
+backspace: "abc! " caret (5,0)
+backspace: "abc!" caret (4,0)
+backspace: "abc" caret (3,0)
+
+=== trailing spaces, lower row ===
+(3,1)->7 (4,1)->8 (5,1)->9 (6,1)->9 
+backspace: "aaa bbb " caret (4,1)
+
+=== wrapped insert ===
+rows: 3
+after space:  "aaa  bbb ccc"
+caret:        (0,1)
+after X:      "aaa  Xbbb ccc"
+caret:        (1,1)
+after Y:      "aaa  XYbbb ccc"

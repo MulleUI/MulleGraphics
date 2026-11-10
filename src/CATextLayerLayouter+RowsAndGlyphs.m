@@ -37,6 +37,7 @@
 #import "import-private.h"
 
 #import "CATextLayer.h"
+#import "CATextLayerLayouter+Cursor.h"
 
 
 @implementation CATextLayerLayouter( RowsAndGlyphs)
@@ -275,6 +276,25 @@ static BOOL   CATextLayerLayouterNeedsUpdates( CATextLayerLayouter *self)
 }
 
 
+//
+// Same test as above, but without the side effect of consuming the layer's
+// generation. For callers that only want to know whether the rows and glyphs
+// they are about to read still belong to the current text and must not, when
+// stale, dereference the glyph .str pointers (they point into a text buffer
+// the layer may have freed on the last edit).
+//
+- (BOOL) rowsAndGlyphsAreStale
+{
+   NSUInteger   generationCount;
+
+   if( ! _rowArrayValid || ! _glyphArrayValid)
+      return( YES);
+
+   generationCount = [_textLayer textPropertiesGenerationCount];
+   return( _generationCount != generationCount);
+}
+
+
 - (void) updateRowsAndGlyphsWithContextIfNeeded:(id <UILayoutContext>) context
 {
    if( CATextLayerLayouterNeedsUpdates( self))
@@ -286,8 +306,13 @@ static BOOL   CATextLayerLayouterNeedsUpdates( CATextLayerLayouter *self)
 
       if( ! _glyphArrayValid)
          [self updateGlyphsWithContext:context];
+
+      // an edit could not place the caret, the rows it needs are here now
+      [self resolvePendingCursorPosition];
    }
 }
+
+
 
 
 - (CGRect) visualBoundsWithContext:(id <UILayoutContext>) context

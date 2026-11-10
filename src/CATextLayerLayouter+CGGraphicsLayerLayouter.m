@@ -129,6 +129,7 @@
    id <UILayoutContext>           context;
    CGRect                         insetCanvas;
    CGPoint                        origin;
+   BOOL                           hasSelection;
 
    context = info ? info->context : NULL;
 
@@ -142,10 +143,10 @@
 
    memset( &layerRow, 0, sizeof( struct CATextLayerRow));
 
-   layerRow.selectionStyle = ([textLayer isSelectable] && _selection.length) ? CATextLayerSelectionStyleRect : CATextLayerSelectionStyleNone;
+   hasSelection = [textLayer isSelectable] && _selection.length;
 
    // do not need glyphs if we have no selection or no cursor
-   if( [textLayer isEditing] || layerRow.selectionStyle != CATextLayerSelectionStyleNone)
+   if( [textLayer isEditing] || hasSelection)
       [self updateRowsAndGlyphsWithContextIfNeeded:context];
    else
       [self updateRowsWithContextIfNeeded:context];
@@ -166,21 +167,38 @@
       //}
 
       layerRow.textRange        = row->textRow.range;
+      layerRow.textX            = 0;
+
+      //
+      // Every row starts out unselected. The selection is a range over the
+      // whole text, so there is a selection even in the rows it does not
+      // reach. Those rows must not inherit the rect of the row before them:
+      // -selectionInRow: leaves its output untouched when the row is not
+      // selected, and a leftover rect painted a sliver of selection color
+      // into the row.
+      //
+      layerRow.selectionStyle   = CATextLayerSelectionStyleNone;
+      layerRow.selectionX       = 0;
+      layerRow.selectionWidth   = 0;
+      layerRow.selectionRange   = NSRangeMake( 0, 0);
 
       // Calculate selection X and width
-      if( layerRow.selectionStyle != CATextLayerSelectionStyleNone)
+      if( hasSelection)
       {
          [self selectionInRow:i
                     textRange:layerRow.textRange
                    selectionX:&layerRow.selectionX
               selectionWidth:&layerRow.selectionWidth];
-         layerRow.selectionRange = NSIntersectionRange( layerRow.textRange, _selection);
-      }
-      else
-      {
-         layerRow.selectionX     = 0;
-         layerRow.selectionWidth = 0;
-         layerRow.selectionRange = NSRangeMake( 0, 0);
+         layerRow.selectionRange = [self selectionByteRangeInRowAtIndex:i];
+         //
+         // only a row that really holds selected text is drawn in runs (see
+         // -drawInContext:) and needs to know where the row starts
+         //
+         if( layerRow.selectionRange.length)
+         {
+            layerRow.selectionStyle = CATextLayerSelectionStyleRect;
+            layerRow.textX          = [self textXInRow:i];
+         }
       }
 
       // Determine if cursor is in this row

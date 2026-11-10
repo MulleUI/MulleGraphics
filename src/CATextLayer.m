@@ -56,6 +56,31 @@
 
 
 
+//
+// ClearType needs an opaque color to blend the glyph fringes against. The
+// selection paint is usually translucent, so the effective background of
+// selected text is the selection composited over the text background.
+//
+static CGColor   CGColorCompositedOverColor( CGColor top, CGColor bottom)
+{
+   float   a;
+   float   r, g, b;
+
+   a = top.a;
+   if( a >= 1.0)
+      return( top);
+
+   r = top.r * a + bottom.r * (1.0 - a);
+   g = top.g * a + bottom.g * (1.0 - a);
+   b = top.b * a + bottom.b * (1.0 - a);
+
+   return( CGColorMake( fminf( fmaxf( r, 0.0), 1.0),
+                        fminf( fmaxf( g, 0.0), 1.0),
+                        fminf( fmaxf( b, 0.0), 1.0),
+                        1.0));
+}
+
+
 @implementation CATextLayer
 
 // also used by copy!
@@ -131,6 +156,13 @@
    //
    copy->_textPaint           = [self->_textPaint copy];
    copy->_selectionPaint      = [self->_selectionPaint copy];
+   copy->_cursorPaint         = [self->_cursorPaint copy];
+
+   //
+   // The text background is what ClearType blends the glyph fringes against,
+   // so a copy without it draws its text against the wrong color.
+   //
+   copy->_textBackgroundPaint = [self->_textBackgroundPaint copy];
 
    // because Fonts are crap and don't adhere to size requests properly, it's
    // usually better to overdraw than to clip.
@@ -143,6 +175,21 @@
    copy->_textAlignment       = self->_textAlignment;
    copy->_textLetterSpacing   = self->_textLetterSpacing;
    copy->_textLineHeight      = self->_textLineHeight;
+
+   //
+   // Where the text goes inside the layer is not only a matter of the frame:
+   // the insets move the drawing origin (a button's title sits inset from the
+   // layer edge) and the vertical alignment places the baseline. Without
+   // these a copy drew its text four pixels to the left and, with the default
+   // baseline alignment, about ten pixels too high - the twin entries of a
+   // rotating menu visibly shifted when they scrolled into view.
+   //
+   copy->_insets                  = self->_insets;
+   copy->_textVerticalAlignment   = self->_textVerticalAlignment;
+   copy->_useVisualBounds         = self->_useVisualBounds;
+
+   copy->_lineBreakMode           = self->_lineBreakMode;
+   copy->_drawsTextBackground     = self->_drawsTextBackground;
 
    MulleObjCObjectSetDuplicatedUTF8String( copy,
                                            (char **) &copy->_fontNameUTF8String,
@@ -673,7 +720,11 @@ uintptr_t   mulle_utf8_utf32_offset_at_characters( char *data,
    char                    *s;
    struct CATextLayerRow   *row;
    struct CGTextMetrics    metrics;
+   CGColor                 rowTextBackgroundColor;
    CGRect                  rect;
+   NSUInteger              offset;
+   NSUInteger              length;
+   NSUInteger              textLength;
 
    if( ! [super drawInContext:context])
       return( NO);
@@ -751,14 +802,30 @@ uintptr_t   mulle_utf8_utf32_offset_at_characters( char *data,
          /*
           * Draw selection
           */
+         rowTextBackgroundColor = textBackgroundColor;
          if( _selectable)
          {
             switch( row->selectionStyle)
             {
             case CATextLayerSelectionStyleRect :
+               // a rect without a width (the selection is only a line break)
+               // would still antialias into a one pixel line
+               if( row->selectionWidth < 0.5)
+                  break;
+
                rect = CGRectMake( row->selectionX, -metrics.ascender, row->selectionWidth, metrics.ascender + metrics.descender);
                assert( _selectionPaint);
                CGContextFillRectWithPaintable( context, rect, _selectionPaint);
+               //
+               // ClearType needs to know what the text is painted on. For a
+               // selected row that is the selection, not the text background,
+               // otherwise the glyph fringes blend against the wrong color.
+               // The selection is translucent, so use the color that actually
+               // appears on screen and make it opaque, as ClearType can not
+               // blend against a translucent background.
+               //
+               rowTextBackgroundColor = CGColorCompositedOverColor( [_selectionPaint mainColor],
+                                                                    textBackgroundColor);
                break;
 
             case CATextLayerSelectionStyleNone :
@@ -767,10 +834,56 @@ uintptr_t   mulle_utf8_utf32_offset_at_characters( char *data,
          }
 
          CGContextTextColor( context, textColor);
-         CGContextTextBackgroundColor( context, textBackgroundColor);
 
-         s = mulle_utf8data_characters_in_range( self->_textData, row->textRange);
-         CGContextText( context, CGPointZero, s, row->textRange.length);
+         s          = mulle_utf8data_characters_in_range( self->_textData, row->textRange);
+         textLength = row->textRange.length;
+
+         //
+         // A selection splits the row into up to three parts: before it, the
+         // selected characters and after it. They are painted on different
+         // backgrounds and ClearType must blend each part against its own
+         // background, or the unselected part of the row is tinted with the
+         // selection color. So draw the parts as separate runs.
+         //
+         // A run is placed by the text alignment, which the row is drawn with.
+         // Drawing the row in runs would apply that alignment to every run,
+         // moving a centered run by half of its own width. The runs are laid
+         // out at their final position in the glyphs already, so they are drawn
+         // from their left edge with left alignment instead.
+         //
+         if( row->selectionStyle == CATextLayerSelectionStyleRect &&
+             row->selectionRange.length)
+         {
+            offset = row->selectionRange.location - row->textRange.location;
+            length = row->selectionRange.length;
+
+            [context setTextAlignment:UITextAlignmentLeft];
+
+            if( offset)
+            {
+               CGContextTextBackgroundColor( context, textBackgroundColor);
+               CGContextText( context, CGPointMake( row->textX, 0), s, offset);
+            }
+
+            CGContextTextBackgroundColor( context, rowTextBackgroundColor);
+            CGContextText( context, CGPointMake( row->selectionX, 0), s + offset, length);
+
+            if( offset + length < textLength)
+            {
+               CGContextTextBackgroundColor( context, textBackgroundColor);
+               CGContextText( context,
+                              CGPointMake( row->selectionX + row->selectionWidth, 0),
+                              s + offset + length,
+                              textLength - offset - length);
+            }
+
+            [context setTextAlignment:_textAlignment];
+         }
+         else
+         {
+            CGContextTextBackgroundColor( context, textBackgroundColor);
+            CGContextText( context, CGPointZero, s, textLength);
+         }
 
          /*
           * Draw Cursor
