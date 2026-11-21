@@ -2,6 +2,8 @@
 
 # mulle-graphics
 
+Verify per family, not by trace flag: layers, text, images, animation.
+
 Use this topic when you are verifying or debugging app code that uses MulleGraphics layers, text layouters, image/path helpers, retained framebuffer effects, or paint-backed animation. The local delta is that MulleGraphics exposes its diagnostics mostly as per-family APIs and tiny repro tests; no repository-specific runtime `MULLE_*` tracing knobs showed up in the public headers, docs, or demos.
 
 ## Understand first
@@ -19,7 +21,7 @@ mulle-sde api apropos "CGPaint animation"
 ## Main local references
 
 - `README.md`
-- `asset/dox/TOC.md`
+- `asset/dox/api/toc/index.md`
 - `src/CGGraphicsLayer.h`
 - `src/CGGraphicsLayer+MulleGraphics.h`
 - `src/CATextLayer.h`

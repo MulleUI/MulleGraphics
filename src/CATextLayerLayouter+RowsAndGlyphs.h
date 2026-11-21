@@ -158,6 +158,8 @@ static inline int   CAGlyphSeatingIsNull( struct CAGlyphSeating a)
 - (CGSize) sizeThatFits:(CGSize) max
                 context:(id <UILayoutContext>) context;
 
+- (void) updateRowsAndGlyphsWithContextIfNeeded:(id <UILayoutContext>) context;
+
 - (void) dumpRowsAndGlyphsToFILE:(FILE *) fp;
 
 @end

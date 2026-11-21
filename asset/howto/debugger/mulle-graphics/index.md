@@ -2,6 +2,8 @@
 
 # mulle-graphics
 
+Split by family: layer chrome, content, empty text rows, paint dispatch.
+
 Use this topic when you are debugging MulleGraphics layer rendering, text layout, image/path helpers, retained framebuffer effects, or paint-backed animation. The local delta is that many bugs split cleanly by family: `CGGraphicsLayer` separates frame-space background/border from canvas-space content, `CATextLayer` only renders rows that a layouter populated, and paint animation dispatches by runtime type.
 
 ## Understand first
@@ -18,7 +20,7 @@ mulle-sde api apropos "text layout"
 ## Main local references
 
 - `README.md`
-- `asset/dox/TOC.md`
+- `asset/dox/api/toc/index.md`
 - `src/MulleGraphics.h`
 - `src/CGGraphicsLayer.h`
 - `src/CGGraphicsLayer+MulleGraphics.h`

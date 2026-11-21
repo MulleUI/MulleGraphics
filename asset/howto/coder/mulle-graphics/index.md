@@ -2,6 +2,8 @@
 
 # mulle-graphics
 
+Layer-first drawing: CGGraphicsLayer, text rows, and paint animation.
+
 Use this topic when you are touching MulleGraphics drawing layers, text layouters, image/shape/gradient helpers, or paint-backed animation glue. The local delta is that most work starts from `CGGraphicsLayer`, but text layout and paint interpolation each have their own repository-specific rules.
 
 ## Understand first
@@ -18,7 +20,7 @@ mulle-sde api apropos CABasicAnimation
 ## Main local references
 
 - `README.md`
-- `asset/dox/TOC.md`
+- `asset/dox/api/toc/index.md`
 - `src/reflect/_MulleGraphics-export.h`
 - `src/CGGraphicsLayer.h`
 - `src/CGGraphicsLayer+MulleGraphics.h`

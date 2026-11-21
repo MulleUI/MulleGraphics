@@ -52,6 +52,8 @@
    struct CATextLayerLayouterRow   *row;
    struct UIGlyphPosition          *glyphs;
 
+   assert( ! [self rowsAndGlyphsAreStale]);
+
    if( MulleCursorPositionIsMax( _cursorPosition))
       _cursorPosition = [self maxCursorPosition];
 
@@ -89,6 +91,8 @@
    struct CATextLayerLayouterRow   *row;
    struct UIGlyphPosition        *glyph;
    struct UIGlyphPosition        *glyphs;
+
+   assert( ! [self rowsAndGlyphsAreStale]);
 
    nRows = _mulle_structarray_get_count( &_rowArray);
    if( _cursorPosition.y >= nRows)
@@ -164,6 +168,8 @@ scrolling:
    NSUInteger                    nRows;
    struct CATextLayerLayouterRow   *row;
 
+   assert( ! [self rowsAndGlyphsAreStale]);
+
    nRows = _mulle_structarray_get_count( &_rowArray);
 
    if( ! nRows)
@@ -227,7 +233,10 @@ scrolling:
    // edit left behind, or say "not resolved".
    //
    if( [self rowsAndGlyphsAreStale])
+   {
+      assert( _pendingCursorCharacterOffset != NSNotFound);
       return( _pendingCursorCharacterOffset);   // NSNotFound when nothing pending
+   }
 
    nRows = _mulle_structarray_get_count( &_rowArray);
    if( MulleCursorPositionIsMax( cursorPosition))
@@ -367,6 +376,7 @@ scrolling:
    struct CATextLayerLayouterRow   *row;
    struct UIGlyphPosition        *glyphs;
 
+   assert( ! [self rowsAndGlyphsAreStale]);
 
    nRows = _mulle_structarray_get_count( &_rowArray);
    if( MulleCursorPositionIsMax( cursorPosition))
@@ -396,6 +406,7 @@ scrolling:
    struct CATextLayerLayouterRow   *row;
    struct UIGlyphPosition        *glyphs;
 
+   assert( ! [self rowsAndGlyphsAreStale]);
 
    nRows = _mulle_structarray_get_count( &_rowArray);
    if( MulleCursorPositionIsMax( cursorPosition))
@@ -428,6 +439,7 @@ scrolling:
    struct CATextLayerLayouterRow   *row;
    struct UIGlyphPosition        *glyphs;
 
+   assert( ! [self rowsAndGlyphsAreStale]);
 
    origin = [_textLayer origin];
    nRows  = _mulle_structarray_get_count( &_rowArray);
@@ -471,6 +483,7 @@ scrolling:
    NSUInteger                    nRows;
    struct CATextLayerLayouterRow   *row;
 
+   assert( ! [self rowsAndGlyphsAreStale]);
 
    nRows = _mulle_structarray_get_count( &_rowArray);
    if( ! nRows)
@@ -845,6 +858,8 @@ static NSUInteger   utf8OffsetNextWordEnd( char *s, NSUInteger pos, NSUInteger l
    struct CATextLayerLayouterRow  *row;
    NSUInteger                     nRows;
 
+   assert( ! [self rowsAndGlyphsAreStale]);
+
    [self setSelection:NSRangeMake( 0, 0)];
    cursorPosition = [self cursorPosition];
    nRows          = _mulle_structarray_get_count( &_rowArray);
@@ -886,7 +901,12 @@ static NSUInteger   utf8OffsetNextWordEnd( char *s, NSUInteger pos, NSUInteger l
    wordStart      = utf8OffsetPrevWordStart( s, pos);
    s = MulleObjC_asprintf( "%.*s%s", (int) wordStart, s, s + pos);
    [_textLayer setTextUTF8String:s];
-   [self setCursorPosition:[self cursorPositionForCharacterOffset:wordStart]];
+
+   //
+   // The rows are stale now, so the caret can only be placed once they have
+   // been rebuilt. Record it and let -resolvePendingCursorPosition do the rest.
+   //
+   _pendingCursorCharacterOffset = wordStart;
 }
 
 
@@ -1060,6 +1080,8 @@ static NSUInteger   utf8OffsetNextWordEnd( char *s, NSUInteger pos, NSUInteger l
    struct CATextLayerLayouterRow  *row;
    NSUInteger                     nRows;
    MulleCursorPosition            endPos;
+
+   assert( ! [self rowsAndGlyphsAreStale]);
 
    cursorPosition = [self cursorPosition];
    pos            = [self characterOffsetForCursorPosition:cursorPosition];

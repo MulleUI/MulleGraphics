@@ -279,6 +279,11 @@
 
       [_textLayer setCursorPosition:MulleCursorPositionMake( _selection.location, 0)];
       [self setSelection:NSRangeMake( 0, 0)];
+
+      // -setCursorPosition: clears the pending caret. But the rows still
+      // belong to the old text, so the next insert must resolve its caret
+      // from the byte offset where the selection was removed.
+      _pendingCursorCharacterOffset = byteRange.location;
    }
 }
 

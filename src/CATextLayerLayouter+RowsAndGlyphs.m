@@ -260,7 +260,10 @@ static BOOL   CATextLayerLayouterNeedsUpdates( CATextLayerLayouter *self)
 
    // if any already set to invalid, no need to check for layer
    if( ! self->_rowArrayValid || ! self->_glyphArrayValid)
+   {
+      self->_generationCount = [self->_textLayer textPropertiesGenerationCount];
       return( YES);
+   }
 
    generationCount = [self->_textLayer textPropertiesGenerationCount];
    if( self->_generationCount == generationCount)
@@ -490,6 +493,8 @@ next:
    struct UIGlyphPosition          *glyphs;
    struct mulle_utf8data           data;
 
+   assert( ! [self rowsAndGlyphsAreStale]);
+
    if( CATextLayerLayouterNeedsUpdates( self))
       return( NSNotFound);
 
@@ -545,6 +550,8 @@ next:
    struct CATextLayerLayouterRow   *row;
    struct UIGlyphPosition          *glyphs;
    struct UIGlyphPosition          dummy;
+
+   assert( ! [self rowsAndGlyphsAreStale]);
 
    if( CATextLayerLayouterNeedsUpdates( self))
       return( CAGlyphSeatingNull);
