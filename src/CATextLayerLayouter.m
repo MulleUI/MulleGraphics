@@ -182,6 +182,10 @@ static NSUInteger   CATextLayerLayouterClassDebuggingFlags;
       "selection {%tu,%tu} -> {%tu,%tu}",
       _selection.location, _selection.length,
       range.location, range.length);
+   // No invalidate here on purpose: a selection is set while tracking, and the
+   // callers query glyphs right after. The truncation guard reads this range
+   // when the rows are next rebuilt, which keeps the display text and the
+   // glyphs in step (they are always produced together).
    _selection = range;
 }
 

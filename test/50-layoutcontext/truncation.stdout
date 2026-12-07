@@ -1,0 +1,21 @@
+=== Truncation ===
+None:
+  shorter:    NO
+  ellipsis:   NO
+  head kept:  YES
+  tail kept:  YES
+Tail:
+  shorter:    YES
+  ellipsis:   YES
+  head kept:  YES
+  tail kept:  NO
+Middle:
+  shorter:    YES
+  ellipsis:   YES
+  head kept:  YES
+  tail kept:  YES
+Tail, fits:
+  shorter:    NO
+  ellipsis:   NO
+  head kept:  YES
+  tail kept:  YES

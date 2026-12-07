@@ -55,6 +55,23 @@ typedef NS_ENUM( NSUInteger, CATextLayerSelectionStyle)
 };
 
 
+//
+// How text that is wider than the layer is shortened for display. The layer's
+// own text is never touched: the truncation only produces what is laid out and
+// drawn, so a caller that reads the text back gets the full string.
+//
+//   None    the text is drawn as is (may overflow, see _masksToBounds)
+//   Tail    keep the head, drop the tail:      "a very long fami..."
+//   Middle  keep the head and the tail:        "a very...mily name"
+//
+typedef NS_ENUM( NSUInteger, CATextLayerTruncationMode)
+{
+   CATextLayerTruncationModeNone,
+   CATextLayerTruncationModeTail,
+   CATextLayerTruncationModeMiddle
+};
+
+
 struct CATextLayerRow
 {
    NSRange                     textRange;
@@ -92,6 +109,7 @@ struct CATextLayerFontMetrics
 @interface CATextLayer : CGGraphicsLayer
 {
    struct mulle_utf8data        _textData;
+   struct mulle_utf8data        _displayTextData;  // truncated view of _textData
    struct mulle_structarray     _rowArray; // contains CATextLayerRow
 }
 
@@ -140,6 +158,15 @@ struct CATextLayerFontMetrics
 // setup
 @property( assign) NSLineBreakMode           lineBreakMode;
 
+//
+// How text wider than the layer is shortened for display (see
+// CATextLayerTruncationMode). The layer's text is not changed, only what is
+// laid out and drawn, so -textUTF8String still returns the full string.
+// Only applies to a single-line, non-editable layer; a sizeThatFits: measures
+// the whole text regardless.
+//
+@property( assign) CATextLayerTruncationMode truncationMode;
+
 // not used by CATextLayer but used by Editor, stored here for easier UI
 // setup
 @property( assign) UITextVerticalAlignment   textVerticalAlignment;
@@ -185,6 +212,16 @@ struct CATextLayerFontMetrics
 // convenience for above
 - (void) setTextUTF8String:(char *) s;
 - (char *) textUTF8String;  // will be a copy, if internal data has no trailing zero byte
+
+//
+// The text as it is laid out and drawn, which is _textData unless a
+// truncation is in effect. Setting it replaces that truncated view; it is not
+// the layer's text and -textUTF8Data/-textUTF8String do not report it. Setting
+// invalid/empty data clears the truncated view, so the full text shows again.
+// The layer keeps a copy, so the caller's buffer can go.
+//
+- (struct mulle_utf8data) displayTextUTF8Data;
+- (void) setDisplayTextUTF8Data:(struct mulle_utf8data) data;
 
 
 // textLayerRows. The CATextLayer only displays its textLayerRows, which index

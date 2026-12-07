@@ -93,6 +93,9 @@ static CGColor   CGColorCompositedOverColor( CGColor top, CGColor bottom)
    _clearTypeEnabled = YES;
    _aliasPixelVisible = NO;  // default: inset by 1 pixel
 
+   _displayTextData = mulle_utf8data_make_invalid();
+   _textData        = mulle_utf8data_make_invalid();
+
    // because Fonts are crap and don't adhere to size requests properly, it's
    // usually better to overdraw than to clip.
    _textLineHeight                = INFINITY;   // means copy _fontPixelSize
@@ -101,6 +104,7 @@ static CGColor   CGColorCompositedOverColor( CGColor top, CGColor bottom)
    _textAlignment                 = UITextAlignmentCenter;
    _textVerticalAlignment         = UITextAlignmentBaseline;
    _useVisualBounds               = NO;
+   _truncationMode                = CATextLayerTruncationModeNone;
    _textPropertiesGenerationCount = 1; // start initially out of sync with editor
    _mulle_structarray_init( &_rowArray, sizeof( struct CATextLayerRow),
                                         alignof( struct CATextLayerRow),
@@ -139,6 +143,7 @@ static CGColor   CGColorCompositedOverColor( CGColor top, CGColor bottom)
       MulleUILog( "free %p for _textData", _textData.characters);
 #endif
    mulle_utf8data_done( &_textData, MulleObjCInstanceGetAllocator( self));
+   mulle_utf8data_done( &_displayTextData, MulleObjCInstanceGetAllocator( self));
 
    [super dealloc];
 }
@@ -189,6 +194,7 @@ static CGColor   CGColorCompositedOverColor( CGColor top, CGColor bottom)
    copy->_useVisualBounds         = self->_useVisualBounds;
 
    copy->_lineBreakMode           = self->_lineBreakMode;
+   copy->_truncationMode          = self->_truncationMode;
    copy->_drawsTextBackground     = self->_drawsTextBackground;
 
    MulleObjCObjectSetDuplicatedUTF8String( copy,
@@ -223,6 +229,20 @@ static CGColor   CGColorCompositedOverColor( CGColor top, CGColor bottom)
 - (void) setFrame:(CGRect) frame
 {
    [super setFrame:frame];
+   _textPropertiesGenerationCount++;
+}
+
+
+//
+// The truncation is decided from the glyphs, so a change has to invalidate
+// them, exactly like a frame change (which is also what changes the width the
+// text has to fit into).
+//
+- (void) setTruncationMode:(CATextLayerTruncationMode) mode
+{
+   if( mode == _truncationMode)
+      return;
+   _truncationMode = mode;
    _textPropertiesGenerationCount++;
 }
 
@@ -360,6 +380,10 @@ static void   assert_sane_font_name( char *s)
    _textData = data;
    _textPropertiesGenerationCount++;
 
+   // a truncated view of the old text does not describe the new one
+   mulle_utf8data_done( &_displayTextData, allocator);
+   _displayTextData = mulle_utf8data_make_invalid();
+
    _mulle_structarray_reset( &_rowArray);
 }
 
@@ -407,6 +431,36 @@ static void   assert_sane_font_name( char *s)
 
    // include trailing \0 in data
    [self setTextUTF8Data:mulle_utf8data_make( s, strlen( s) + 1)];
+}
+
+
+//
+// The data that is actually laid out and drawn. As long as no truncation is
+// in effect this is the layer's own text; a truncation stores a shortened
+// copy here instead (see CATextLayerTruncationMode). -textUTF8Data and
+// -textUTF8String keep reporting the full text.
+//
+- (struct mulle_utf8data) displayTextUTF8Data
+{
+   if( _displayTextData.characters)
+      return( _displayTextData);
+   return( [self textUTF8Data]);
+}
+
+
+- (void) setDisplayTextUTF8Data:(struct mulle_utf8data) data
+{
+   struct mulle_allocator   *allocator;
+
+   allocator = MulleObjCInstanceGetAllocator( self);
+   mulle_utf8data_done( &_displayTextData, allocator);
+   _displayTextData = mulle_utf8data_make_invalid();
+
+   if( data.characters && data.length)
+      mulle_utf8data_init( &_displayTextData,
+                           data.characters,
+                           data.length,
+                           allocator);
 }
 
 - (void) removeAllTextLayerRows
@@ -835,7 +889,7 @@ uintptr_t   mulle_utf8_utf32_offset_at_characters( char *data,
 
          CGContextTextColor( context, textColor);
 
-         s          = mulle_utf8data_characters_in_range( self->_textData, row->textRange);
+         s          = mulle_utf8data_characters_in_range( [self displayTextUTF8Data], row->textRange);
          textLength = row->textRange.length;
 
          //

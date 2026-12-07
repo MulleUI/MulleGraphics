@@ -40,6 +40,132 @@
 #import "CATextLayerLayouter+Cursor.h"
 
 
+// U+2026, the single character ellipsis
+static char   CATextLayerEllipsisUTF8[] = "\xE2\x80\xA6";
+
+
+//
+// Shorten "data" so that it fits into "width", keeping the head (Tail) or the
+// head and the tail (Middle) and marking the cut with an ellipsis. The glyph
+// positions of the full text tell where to cut: the byte a glyph starts at is
+// its .str, so no UTF-8 walking is needed and no grapheme is split.
+//
+// Returns an invalid (NULL characters) data when the text already fits or can
+// not be measured; the caller then keeps the full text.
+//
+static struct mulle_utf8data
+   _truncatedTextUTF8Data( id <UILayoutContext> context,
+                           struct mulle_utf8data data,
+                           CGFloat width,
+                           CATextLayerTruncationMode mode,
+                           struct mulle_allocator *allocator)
+{
+   struct mulle_utf8data    result;
+   struct UIGlyphPosition   *glyphs;
+   struct UIGlyphPosition   ellipsis[ 8];
+   NSUInteger               i;
+   NSUInteger               n;
+   NSUInteger               nEllipsis;
+   NSUInteger               p;
+   NSUInteger               prefixBytes;
+   NSUInteger               s;
+   NSUInteger               suffixStart;
+   NSUInteger               totalBytes;
+   CGFloat                  budget;
+   CGFloat                  ellipsisWidth;
+   CGFloat                  firstMinX;
+   CGFloat                  headBudget;
+   CGFloat                  lastMaxX;
+   CGFloat                  tailBudget;
+   char                     *dst;
+
+   result = mulle_utf8data_make_invalid();
+   if( data.length < 2)
+      return( result);
+
+   glyphs = mulle_allocator_malloc( allocator,
+                                    (data.length + 1) * sizeof( struct UIGlyphPosition));
+   n      = [context getGlyphPositions:glyphs
+                                 count:data.length
+                                  text:data.characters
+                                length:data.length];
+   if( ! n)
+   {
+      mulle_allocator_free( allocator, glyphs);
+      return( result);
+   }
+
+   firstMinX = glyphs[ 0].minx;
+   lastMaxX  = glyphs[ n - 1].maxx;
+
+   // the whole text fits, nothing to shorten
+   if( lastMaxX - firstMinX <= width)
+   {
+      mulle_allocator_free( allocator, glyphs);
+      return( result);
+   }
+
+   nEllipsis     = [context getGlyphPositions:ellipsis
+                                        count:8
+                                         text:CATextLayerEllipsisUTF8
+                                       length:3];
+   ellipsisWidth = nEllipsis ? ellipsis[ nEllipsis - 1].maxx - ellipsis[ 0].minx : 0.0;
+
+   budget = width - ellipsisWidth;
+   if( budget < 0.0)
+      budget = 0.0;
+
+   prefixBytes = 0;
+   suffixStart = data.length;
+
+   if( mode == CATextLayerTruncationModeMiddle)
+   {
+      // keep more of the tail: the end of a name tells one from another
+      tailBudget = budget * 0.6;
+      headBudget = budget - tailBudget;
+
+      s = 0;
+      for( i = 1; i <= n; i++)
+         if( lastMaxX - glyphs[ n - i].minx <= tailBudget)
+            s = i;
+
+      p = 0;
+      for( i = 1; i <= n - s; i++)
+         if( glyphs[ i - 1].maxx - firstMinX <= headBudget)
+            p = i;
+
+      prefixBytes = (p < n) ? glyphs[ p].str - data.characters : data.length;
+      suffixStart = s ? glyphs[ n - s].str - data.characters : data.length;
+      if( suffixStart < prefixBytes)
+         suffixStart = prefixBytes;
+   }
+   else
+   {
+      p = 0;
+      for( i = 1; i <= n; i++)
+         if( glyphs[ i - 1].maxx - firstMinX <= budget)
+            p = i;
+      // the text did not fit, so at least one glyph has to go
+      if( p >= n)
+         p = n - 1;
+      prefixBytes = glyphs[ p].str - data.characters;
+   }
+
+   totalBytes = prefixBytes + 3 + (data.length - suffixStart);
+   dst        = mulle_allocator_malloc( allocator, totalBytes + 1);
+   memcpy( dst, data.characters, prefixBytes);
+   memcpy( &dst[ prefixBytes], CATextLayerEllipsisUTF8, 3);
+   memcpy( &dst[ prefixBytes + 3], &data.characters[ suffixStart], data.length - suffixStart);
+   dst[ totalBytes] = 0;
+
+   result.characters = dst;
+   result.length     = totalBytes;
+
+   mulle_allocator_free( allocator, glyphs);
+   return( result);
+}
+
+
 @implementation CATextLayerLayouter( RowsAndGlyphs)
 
 
@@ -75,7 +201,7 @@
    maxGlyphs = row->textRow.range.length;
    glyphs    = _mulle_structarray_advance( &_glyphArray, maxGlyphs + 1);  // sentinel !
 
-   data      = [_textLayer textUTF8Data];
+   data      = [_textLayer displayTextUTF8Data];
    nGlyphs   = [context getGlyphPositions:glyphs
                                     count:maxGlyphs
                                      text:(char *) &data.characters[ row->textRow.range.location]
@@ -104,6 +230,62 @@
 }
 
 
+//
+// Work out the text that is actually laid out. Normally that is the layer's
+// own text; when a truncation mode is set and the text is wider than the
+// layer, it is a shortened copy with an ellipsis, stored back on the layer so
+// that the drawing (which reads displayTextUTF8Data) matches the rows here.
+//
+// Skipped while measuring (sizeThatFits:) and for an editable or selectable
+// layer: those need the full text and its real ranges for caret and selection.
+//
+- (void) updateDisplayDataWithContext:(id <UILayoutContext>) context
+{
+   CATextLayer               *textLayer;
+   CATextLayerTruncationMode  mode;
+   struct mulle_allocator    *allocator;
+   struct mulle_utf8data      data;
+   struct mulle_utf8data      truncated;
+   CGRect                     canvas;
+
+   textLayer = _textLayer;
+   mode      = [textLayer truncationMode];
+
+   [textLayer setDisplayTextUTF8Data:mulle_utf8data_make_invalid()];
+
+   if( mode == CATextLayerTruncationModeNone)
+      return;
+   // A layer with a caret or a live selection needs its real text and real
+   // ranges: a shortened text would put the caret and the highlight in the
+   // wrong place. -isSelectable alone is not a reason to skip, or a field that
+   // merely allows a selection could never show a shortened value.
+   if( [textLayer sizeToFitMaxSize].width != 0.0 ||
+       [textLayer isEditing] || _selection.length)
+      return;
+
+   data = [textLayer textUTF8Data];
+   // a truncation is a single line affair; multi line is left alone
+   if( data.length < 2 || memchr( data.characters, '\n', data.length))
+      return;
+
+   canvas = [textLayer insetCanvas];
+   if( canvas.size.width <= 0.0)
+      return;
+
+   allocator = MulleObjCInstanceGetAllocator( textLayer);
+   truncated = _truncatedTextUTF8Data( context,
+                                       data,
+                                       canvas.size.width,
+                                       mode,
+                                       allocator);
+   if( truncated.characters)
+   {
+      [textLayer setDisplayTextUTF8Data:truncated];
+      mulle_allocator_free( allocator, truncated.characters);
+   }
+}
+
+
 - (void) updateRowsWithContext:(id <UILayoutContext>) context
 {
    NSUInteger                      max;
@@ -128,10 +310,12 @@
    // glyphs contain a pointer to the data. When you change the text
    // the glyph->str is stale. We can still use glyph->str for address
    // calculation though
-   data = [_textLayer textUTF8Data];
    size = [_textLayer sizeToFitMaxSize]; // ugliness ensues
    if( size.width == 0.0)
       size = [_textLayer canvas].size;
+
+   [self updateDisplayDataWithContext:context];
+   data = [_textLayer displayTextUTF8Data];
 
    // produce row information
    switch( [_textLayer lineBreakMode])
