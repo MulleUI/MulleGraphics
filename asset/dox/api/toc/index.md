@@ -164,6 +164,7 @@ Handles NULL-self and NULL-callback checks. Must be called from subclasses that 
 
 **Internal ivars**:
 - `_textData`: struct mulle_utf8data containing UTF-8 text buffer
+- `_displayTextData`: struct mulle_utf8data — truncated view of `_textData`
 - `_rowArray`: struct mulle_structarray containing CATextLayerRow structs
 
 **Text Content Properties**:
@@ -177,6 +178,7 @@ Handles NULL-self and NULL-callback checks. Must be called from subclasses that 
 - `textLetterSpacing`: Horizontal spacing between characters (observable, assign, float)
 - `textAlignment`: Horizontal text alignment, UITextAlignment enum (assign)
 - `lineBreakMode`: How lines break, NSLineBreakMode enum — used by editor, stored here for UI setup (assign)
+- `truncationMode`: How text wider than the layer is shortened for display, CATextLayerTruncationMode enum — the layer's text is not changed, only what is laid out and drawn; single-line, non-editable only (assign)
 - `textVerticalAlignment`: Vertical positioning, UITextVerticalAlignment enum — used by editor (assign)
 - `useVisualBounds`: Use actual rendered bounds (YES) vs font metrics (NO) for vertical alignment (assign, BOOL)
 - `insets`: Padding insets, UIEdgeInsets (observable, assign)
@@ -206,7 +208,11 @@ Text Setup (setting wipes all rows!):
 - (void) setTextUTF8String:(char *) s;
 - (struct mulle_utf8data) textUTF8Data;      // returns _textData, or {.characters=""} if nil
 - (char *) textUTF8String;                    // returns copy if internal data has no trailing zero byte
+- (struct mulle_utf8data) displayTextUTF8Data;                  // text as laid out/drawn (the truncated view)
+- (void) setDisplayTextUTF8Data:(struct mulle_utf8data) data;   // replaces the truncated view
 ```
+
+**Display Text**: `displayTextUTF8Data` is `_textData` unless a truncation is in effect. Setting it replaces that truncated view; it is not the layer's text and `-textUTF8Data`/`-textUTF8String` do not report it. Setting invalid/empty data clears the truncated view so the full text shows again. The layer keeps a copy.
 
 Row Management:
 ```c
@@ -258,6 +264,7 @@ Visual Bounds:
 ```c
 struct CATextLayerRow {
    NSRange                     textRange;        // Range into UTF-8 textData
+   CGFloat                     textX;            // Left edge of the row's glyphs, in the layer's drawing space (already aligned)
    CGFloat                     selectionX;       // X position from baseline origin
    CGFloat                     selectionWidth;   // Selection width
    NSRange                     selectionRange;   // Byte range of selected text (within textData)
@@ -280,6 +287,13 @@ CGRect cursorRect = CGRectMake(cursorX, -ascender, 2.0, ascender + descender);
 #### `enum CATextLayerSelectionStyle`
 - `CATextLayerSelectionStyleNone`: No selection
 - `CATextLayerSelectionStyleRect`: Rectangular selection highlight
+
+#### `enum CATextLayerTruncationMode`
+
+How text that is wider than the layer is shortened for display. The layer's own text is never touched: the truncation only produces what is laid out and drawn, so a caller that reads the text back gets the full string.
+- `CATextLayerTruncationModeNone`: Text is drawn as is (may overflow, see `_masksToBounds`)
+- `CATextLayerTruncationModeTail`: Keep the head, drop the tail: `"a very long fami..."`
+- `CATextLayerTruncationModeMiddle`: Keep the head and the tail: `"a very...mily name"`
 
 #### `struct CATextLayerFontMetrics`
 ```c
@@ -305,6 +319,7 @@ struct CATextLayerFontMetrics {
 - `_glyphArrayValid`: BOOL
 - `_metrics`: struct CGTextMetrics — font metrics
 - `_visualMetrics`: struct CGTextMetrics — visual bounds metrics (when useVisualBounds enabled)
+- `_pendingCursorCharacterOffset`: NSUInteger — where the caret belongs after an edit, in bytes into the text; NSNotFound when there is nothing to settle (resolved by the next row update)
 
 **Properties**:
 - `textLayer`: CATextLayer* — assigned, not retained (generally layer retains layouter)
@@ -352,6 +367,7 @@ Forwarded to CATextLayer via `CATextLayer(CATextLayerLayouter_LayoutForward) < M
 - (void) updateRowsWithContextIfNeeded:(id <UILayoutContext>) context;
 - (void) updateGlyphsWithContextIfNeeded:(id <UILayoutContext>) context;
 - (void) updateRowsAndGlyphsWithContextIfNeeded:(id <UILayoutContext>) context;
+- (BOOL) rowsAndGlyphsAreStale;    // YES when they belong to an older text than the layer's current one
 - (CGRect) visualBoundsWithContext:(id <UILayoutContext>) context;
 - (NSUInteger) characterOffsetOfGlyphAtPoint:(CGPoint) point;
 - (CAGlyphSeating) getGlyphPosition:(struct UIGlyphPosition *) glyphPosition atPoint:(CGPoint) point;
@@ -380,6 +396,8 @@ Forwarded to CATextLayer via `CATextLayer(CATextLayerLayouter_RowsAndGlyphs_Forw
               textRange:(NSRange) textRange
              selectionX:(CGFloat *) outX
           selectionWidth:(CGFloat *) outWidth;
+- (NSRange) selectionByteRangeInRowAtIndex:(NSUInteger) i;    // selected part of row i, in bytes; { 0, 0 } if none
+- (CGFloat) textXInRow:(NSUInteger) i;                         // left edge of row i's glyphs, 0 if it has none
 @end
 ```
 
@@ -401,6 +419,7 @@ Forwarded to CATextLayer via `CATextLayer(CATextLayerLayouter_Selection_Forward)
 - (MulleCursorPosition) maxCursorPosition;
 - (void) insertUTF32Character:(int32_t) c;    // inserts at cursor, handles selection
 - (void) backspaceCharacter;                  // deletes before cursor, handles selection
+- (void) resolvePendingCursorPosition;        // settles a caret an edit left pending; called when rows are fresh
 - (struct MulleCursorUTF8Data) cursorUTF8Data; // splits text at cursor
 @end
 ```
@@ -631,7 +650,7 @@ char   *MulleEdgeInsetsUTF8String( MulleEdgeInsets insets);
 ### 3.12. `MulleGraphics.h` — Umbrella Header & Version
 
 ```c
-#define MULLE_GRAPHICS_VERSION  ((0UL << 20) | (8 << 8) | 1)
+#define MULLE_GRAPHICS_VERSION  ((0UL << 20) | (9 << 8) | 0)
 static inline unsigned int   MulleGraphics_get_version_major( void);
 static inline unsigned int   MulleGraphics_get_version_minor( void);
 static inline unsigned int   MulleGraphics_get_version_patch( void);
