@@ -50,13 +50,13 @@ export MULLE_CG_NANOVG_NODETYPE="local"
 #
 #
 #
-export MULLE_CG_NANOVG_URL="/home/src/srcO/MulleUI/MulleCGNanovg"
+export MULLE_CG_NANOVG_URL="/home/src/release/mulle-objc-0.40/MulleUI/MulleCGNanovg"
 
 
 #
 #
 #
-export TEST_PROJECT_URL="/home/src/srcO/MulleUI"
+export TEST_PROJECT_URL="/home/src/release/mulle-objc-0.40/MulleUI"
 
 
 #
