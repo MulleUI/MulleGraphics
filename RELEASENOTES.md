@@ -1,6 +1,7 @@
 ## 0.9.0
 
 
+
 * README now shows how to add MulleGraphics as a CMake subproject with FetchContent (including its full dependency list), alongside the existing mulle-sde and clib paths
 * API reference documents the new `truncationMode` property and `CATextLayerTruncationMode` (None/Tail/Middle), the `-displayTextUTF8Data` / `-setDisplayTextUTF8Data:` accessors, and the caret-resolution additions (`resolvePendingCursorPosition`, `rowsAndGlyphsAreStale`, `textX`/`selectionByteRangeInRow:`)
 * RELEASENOTES records the 0.9.0 text-truncation feature and the CATextLayer caret/selection fixes
