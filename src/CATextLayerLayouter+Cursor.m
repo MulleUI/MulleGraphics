@@ -574,7 +574,9 @@ scrolling:
 
    allocator = MulleObjCInstanceGetAllocator( self);
    s         = [_textLayer textUTF8String];
-   mulle_buffer_do_string( buffer, allocator, result)
+   // the extracted string is autoreleased, like the MulleObjC_asprintf results
+   // in -backspaceCharacter and -deleteCharacter
+   mulle_buffer_do_autoreleased_string( buffer, allocator, result)
    {
       mulle_buffer_add_bytes( buffer, s, pos);
       mulle_utf32_bufferconvert_to_utf8( &c,

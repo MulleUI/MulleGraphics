@@ -1,4 +1,9 @@
-## 0.9.0
+## 0.9.1
+
+
+* `-insertUTF32Character:` leaked the string it built for the text layer. It now
+  hands it to the autorelease pool like the other text editors
+  (`-backspaceCharacter`, `-deleteCharacter`), so typing no longer grows the heap
 
 
 
